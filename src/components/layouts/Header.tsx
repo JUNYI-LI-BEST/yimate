@@ -2,20 +2,22 @@
 
 import { useState } from 'react'
 import Link from 'next/link'
+import { useRouter } from 'next/navigation'
 import { Button } from '@/components/ui'
+import { useAuth } from '@/contexts/AuthContext'
 import { NAV_ITEMS } from '@/lib/constants'
 import { cn } from '@/lib/utils'
 
-interface HeaderProps {
-  isLoggedIn?: boolean
-  user?: {
-    name?: string
-    avatar?: string
-  }
-}
-
-export function Header({ isLoggedIn = false, user }: HeaderProps) {
+export function Header() {
+  const router = useRouter()
+  const { user, profile, signOut, loading } = useAuth()
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
+
+  const handleSignOut = async () => {
+    await signOut()
+    router.push('/')
+    router.refresh()
+  }
 
   return (
     <header className="sticky top-0 z-50 bg-white shadow-sm">
@@ -44,17 +46,24 @@ export function Header({ isLoggedIn = false, user }: HeaderProps) {
 
           {/* Auth Buttons */}
           <div className="hidden md:flex items-center space-x-4">
-            {isLoggedIn ? (
+            {loading ? (
+              <div className="w-8 h-8 flex items-center justify-center">
+                <div className="w-5 h-5 border-2 border-primary-blue border-t-transparent rounded-full animate-spin" />
+              </div>
+            ) : user ? (
               <div className="flex items-center space-x-4">
                 <Link href="/dashboard">
                   <div className="flex items-center space-x-2">
                     <div className="w-8 h-8 rounded-full bg-primary-blue flex items-center justify-center">
                       <span className="text-white text-sm">
-                        {user?.name?.charAt(0) || 'U'}
+                        {profile?.full_name?.charAt(0) || user.email?.charAt(0).toUpperCase() || 'U'}
                       </span>
                     </div>
                   </div>
                 </Link>
+                <Button variant="ghost" size="sm" onClick={handleSignOut}>
+                  退出
+                </Button>
               </div>
             ) : (
               <>
@@ -117,7 +126,30 @@ export function Header({ isLoggedIn = false, user }: HeaderProps) {
               {item.label}
             </Link>
           ))}
-          {!isLoggedIn && (
+          {loading ? (
+            <div className="px-4 py-2">
+              <div className="w-5 h-5 border-2 border-primary-blue border-t-transparent rounded-full animate-spin" />
+            </div>
+          ) : user ? (
+            <>
+              <Link
+                href="/dashboard"
+                className="px-4 py-2 text-secondary-dark-gray hover:text-primary-blue hover:bg-secondary-off-white rounded-md transition-colors"
+                onClick={() => setMobileMenuOpen(false)}
+              >
+                个人中心
+              </Link>
+              <button
+                onClick={() => {
+                  handleSignOut()
+                  setMobileMenuOpen(false)
+                }}
+                className="px-4 py-2 text-left text-accent-danger hover:bg-secondary-off-white rounded-md transition-colors"
+              >
+                退出登录
+              </button>
+            </>
+          ) : (
             <div className="flex space-x-2 pt-2 border-t">
               <Link href="/login" className="flex-1">
                 <Button variant="outline" size="sm" className="w-full">登录</Button>
