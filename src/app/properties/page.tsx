@@ -1,125 +1,136 @@
 'use client'
 
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
+import { useSearchParams } from 'next/navigation'
 import { Button, Select, Input } from '@/components/ui'
 import { PropertyCard } from '@/components/features'
 import { MOCK_UNIVERSITIES, PROPERTY_TYPES } from '@/lib/constants'
+import { supabase } from '@/lib/supabase'
+import { useAuth } from '@/contexts/AuthContext'
 
-// Mock data for properties
-const MOCK_PROPERTIES = [
-  {
-    id: '1',
-    title: 'UCLA 附近豪华公寓出租',
-    price: 1800,
-    city: 'Los Angeles',
-    state: 'CA',
-    bedrooms: 2,
-    bathrooms: 2,
-    area: 85,
-    university: 'UCLA',
-    coverImage: 'https://images.unsplash.com/photo-1545324418-cc1a3fa10c00?w=400',
-    tags: ['热门', '新上'],
-  },
-  {
-    id: '2',
-    title: 'USC 学生公寓单间出租',
-    price: 1200,
-    city: 'Los Angeles',
-    state: 'CA',
-    bedrooms: 1,
-    bathrooms: 1,
-    area: 45,
-    university: 'USC',
-    coverImage: 'https://images.unsplash.com/photo-1502672260266-1c1ef2d93688?w=400',
-    tags: ['可养宠物'],
-  },
-  {
-    id: '3',
-    title: 'Stanford 校园旁温馨小屋',
-    price: 2500,
-    city: 'Stanford',
-    state: 'CA',
-    bedrooms: 3,
-    bathrooms: 2,
-    area: 120,
-    university: 'Stanford',
-    coverImage: 'https://images.unsplash.com/photo-1560448204-e02f11c3d0e2?w=400',
-    tags: ['限时优惠'],
-  },
-  {
-    id: '4',
-    title: 'NYU 布鲁克林房源推荐',
-    price: 2200,
-    city: 'New York',
-    state: 'NY',
-    bedrooms: 2,
-    bathrooms: 1,
-    area: 75,
-    university: 'NYU',
-    coverImage: 'https://images.unsplash.com/photo-1522708323590-d24dbb6b0267?w=400',
-    tags: ['地铁直达'],
-  },
-  {
-    id: '5',
-    title: 'MIT 剑桥市中心Studio',
-    price: 2800,
-    city: 'Cambridge',
-    state: 'MA',
-    bedrooms: 1,
-    bathrooms: 1,
-    area: 50,
-    university: 'MIT',
-    coverImage: 'https://images.unsplash.com/photo-1493809842364-78817add7ffb?w=400',
-    tags: ['精品'],
-  },
-  {
-    id: '6',
-    title: 'Berkeley 校外学生公寓',
-    price: 1500,
-    city: 'Berkeley',
-    state: 'CA',
-    bedrooms: 2,
-    bathrooms: 1,
-    area: 65,
-    university: 'UCB',
-    coverImage: 'https://images.unsplash.com/photo-1484154218962-a197022b5858?w=400',
-    tags: ['性价比高'],
-  },
-  {
-    id: '7',
-    title: 'Harvard 查尔斯河畔公寓',
-    price: 3000,
-    city: 'Cambridge',
-    state: 'MA',
-    bedrooms: 2,
-    bathrooms: 2,
-    area: 90,
-    university: 'Harvard',
-    coverImage: 'https://images.unsplash.com/photo-1512917774080-9991f1c4c750?w=400',
-    tags: ['河景'],
-  },
-  {
-    id: '8',
-    title: 'Columbia 曼哈顿上西区别墅',
-    price: 3500,
-    city: 'New York',
-    state: 'NY',
-    bedrooms: 4,
-    bathrooms: 3,
-    area: 180,
-    university: 'Columbia',
-    coverImage: 'https://images.unsplash.com/photo-1600596542815-ffad4c1539a9?w=400',
-    tags: ['豪华'],
-  },
-]
+interface Property {
+  id: string
+  title: string
+  property_type: string
+  price: number
+  city: string
+  state: string
+  bedrooms: number
+  bathrooms: number
+  area_sqm: number
+  university: string
+  address: string
+  cover_image: string
+  amenities: string[]
+  created_at: string
+  status: string
+}
 
 export default function PropertiesPage() {
-  const [propertyType, setPropertyType] = useState('')
-  const [university, setUniversity] = useState('')
-  const [minPrice, setMinPrice] = useState('')
-  const [maxPrice, setMaxPrice] = useState('')
+  const searchParams = useSearchParams()
+  const { user } = useAuth()
+  const [properties, setProperties] = useState<Property[]>([])
+  const [loading, setLoading] = useState(true)
+  const [favorites, setFavorites] = useState<string[]>([])
+
+  const [propertyType, setPropertyType] = useState(searchParams.get('type') || '')
+  const [university, setUniversity] = useState(searchParams.get('university') || '')
+  const [minPrice, setMinPrice] = useState(searchParams.get('minPrice') || '')
+  const [maxPrice, setMaxPrice] = useState(searchParams.get('maxPrice') || '')
   const [sortBy, setSortBy] = useState('created_at')
   const [bedrooms, setBedrooms] = useState('')
+
+  useEffect(() => {
+    fetchProperties()
+    if (user) {
+      fetchFavorites()
+    }
+  }, [])
+
+  useEffect(() => {
+    fetchProperties()
+  }, [propertyType, university, minPrice, maxPrice, sortBy, bedrooms])
+
+  const fetchProperties = async () => {
+    setLoading(true)
+    let query = supabase
+      .from('properties')
+      .select('*')
+      .eq('status', 'active')
+
+    if (propertyType) {
+      query = query.eq('property_type', propertyType)
+    }
+
+    if (university) {
+      const universityName = MOCK_UNIVERSITIES.find(u => u.id === university)?.nameCn
+      query = query.eq('university', universityName || university)
+    }
+
+    if (minPrice) {
+      query = query.gte('price', parseFloat(minPrice))
+    }
+
+    if (maxPrice) {
+      query = query.lte('price', parseFloat(maxPrice))
+    }
+
+    if (bedrooms) {
+      if (bedrooms === '5+') {
+        query = query.gte('bedrooms', 5)
+      } else {
+        query = query.eq('bedrooms', parseInt(bedrooms))
+      }
+    }
+
+    if (sortBy === 'created_at') {
+      query = query.order('created_at', { ascending: false })
+    } else if (sortBy === 'price_asc') {
+      query = query.order('price', { ascending: true })
+    } else if (sortBy === 'price_desc') {
+      query = query.order('price', { ascending: false })
+    }
+
+    const { data } = await query
+    if (data) {
+      setProperties(data)
+    }
+    setLoading(false)
+  }
+
+  const fetchFavorites = async () => {
+    if (!user) return
+    const { data } = await supabase
+      .from('favorites')
+      .select('property_id')
+      .eq('user_id', user.id)
+    if (data) {
+      setFavorites(data.map(f => f.property_id))
+    }
+  }
+
+  const handleToggleFavorite = async (propertyId: string) => {
+    if (!user) {
+      alert('请先登录')
+      return
+    }
+
+    const isFavorited = favorites.includes(propertyId)
+
+    if (isFavorited) {
+      await supabase
+        .from('favorites')
+        .delete()
+        .eq('user_id', user.id)
+        .eq('property_id', propertyId)
+      setFavorites(prev => prev.filter(id => id !== propertyId))
+    } else {
+      await supabase
+        .from('favorites')
+        .insert({ user_id: user.id, property_id: propertyId })
+      setFavorites(prev => [...prev, propertyId])
+    }
+  }
 
   const universityOptions = [
     { value: '', label: '所有大学' },
@@ -140,6 +151,14 @@ export default function PropertiesPage() {
     { value: 'price_asc', label: '价格从低到高' },
     { value: 'price_desc', label: '价格从高到低' },
   ]
+
+  const clearFilters = () => {
+    setPropertyType('')
+    setUniversity('')
+    setMinPrice('')
+    setMaxPrice('')
+    setBedrooms('')
+  }
 
   return (
     <div className="min-h-screen bg-secondary-off-white">
@@ -215,14 +234,32 @@ export default function PropertiesPage() {
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
         <div className="flex items-center justify-between mb-6">
           <p className="text-secondary-medium-gray">
-            共找到 <span className="font-semibold text-secondary-dark-gray">{MOCK_PROPERTIES.length}</span> 套房源
+            共找到 <span className="font-semibold text-secondary-dark-gray">{properties.length}</span> 套房源
           </p>
         </div>
 
-        {MOCK_PROPERTIES.length > 0 ? (
+        {loading ? (
+          <div className="flex justify-center py-16">
+            <div className="w-8 h-8 border-4 border-primary-blue border-t-transparent rounded-full animate-spin" />
+          </div>
+        ) : properties.length > 0 ? (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-            {MOCK_PROPERTIES.map((property) => (
-              <PropertyCard key={property.id} {...property} />
+            {properties.map((property) => (
+              <PropertyCard
+                key={property.id}
+                id={property.id}
+                title={property.title}
+                price={property.price}
+                city={property.city}
+                state={property.state}
+                bedrooms={property.bedrooms}
+                bathrooms={property.bathrooms}
+                area={property.area_sqm}
+                university={property.university}
+                coverImage={property.cover_image || 'https://images.unsplash.com/photo-1545324418-cc1a3fa10c00?w=400'}
+                isFavorited={favorites.includes(property.id)}
+                onToggleFavorite={() => handleToggleFavorite(property.id)}
+              />
             ))}
           </div>
         ) : (
@@ -238,20 +275,14 @@ export default function PropertiesPage() {
             <p className="text-secondary-medium-gray mb-6">
               试试调整筛选条件或扩大搜索范围
             </p>
-            <Button variant="outline" onClick={() => {
-              setPropertyType('')
-              setUniversity('')
-              setMinPrice('')
-              setMaxPrice('')
-              setBedrooms('')
-            }}>
+            <Button variant="outline" onClick={clearFilters}>
               清除筛选条件
             </Button>
           </div>
         )}
 
-        {/* Pagination */}
-        {MOCK_PROPERTIES.length > 0 && (
+        {/* Pagination - simplified */}
+        {properties.length > 0 && (
           <div className="mt-12 flex justify-center">
             <div className="flex items-center gap-2">
               <Button variant="outline" size="sm" disabled>
@@ -260,17 +291,7 @@ export default function PropertiesPage() {
               <Button variant="primary" size="sm">
                 1
               </Button>
-              <Button variant="outline" size="sm">
-                2
-              </Button>
-              <Button variant="outline" size="sm">
-                3
-              </Button>
-              <span className="px-2 text-secondary-medium-gray">...</span>
-              <Button variant="outline" size="sm">
-                10
-              </Button>
-              <Button variant="outline" size="sm">
+              <Button variant="outline" size="sm" disabled>
                 下一页
               </Button>
             </div>

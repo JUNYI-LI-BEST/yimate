@@ -1,110 +1,181 @@
 'use client'
 
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
+import { useParams } from 'next/navigation'
 import Image from 'next/image'
 import Link from 'next/link'
 import { Button, Input, Textarea, Card, Badge } from '@/components/ui'
 import { PropertyCard } from '@/components/features'
 import { formatPrice, formatDate } from '@/lib/utils'
+import { supabase } from '@/lib/supabase'
+import { useAuth } from '@/contexts/AuthContext'
 
-// Mock property data
-const MOCK_PROPERTY = {
-  id: '1',
-  title: 'UCLA 附近豪华公寓出租',
-  description: `这是一套位于 UCLA 附近的豪华公寓，步行仅需 10 分钟即可到达校园。公寓设施齐全，装修精美，非常适合学生居住。
-
-房屋位于安静的小区內，环境优美，安全性高。周边配套设施完善，有超市、餐厅、健身房等，生活便利。
-
-房间采光良好，通风舒适。厨房设施齐全，可正常使用。卫生间干净整洁，配有洗衣机。`,
-  propertyType: 'entire' as const,
-  price: 1800,
-  priceType: 'monthly' as const,
-  currency: 'USD',
-  university: 'UCLA',
-  address: '10880 Wilshire Blvd, Los Angeles, CA 90024',
-  city: 'Los Angeles',
-  state: 'CA',
-  zipCode: '90024',
-  bedrooms: 2,
-  bathrooms: 2,
-  area: 85,
-  amenities: ['空调', '暖气', '洗衣机', '烘干机', '厨房', '网络', '停车位', '健身房', '门禁', '电梯'],
-  furnishing: 'fully_furnished' as const,
-  images: [
-    'https://images.unsplash.com/photo-1545324418-cc1a3fa10c00?w=800',
-    'https://images.unsplash.com/photo-1502672260266-1c1ef2d93688?w=800',
-    'https://images.unsplash.com/photo-1560448204-e02f11c3d0e2?w=800',
-    'https://images.unsplash.com/photo-1522708323590-d24dbb6b0267?w=800',
-  ],
-  coverImage: 'https://images.unsplash.com/photo-1545324418-cc1a3fa10c00?w=800',
-  views: 1234,
-  favoritesCount: 56,
-  availableFrom: '2026-04-01',
-  createdAt: '2026-03-01',
-  owner: {
-    id: '1',
-    name: '张明',
-    avatar: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=100',
-    responseRate: '95%',
-    responseTime: '1小时内',
-    isVerified: true,
-  },
+interface Property {
+  id: string
+  title: string
+  description: string
+  property_type: string
+  price: number
+  university: string
+  address: string
+  city: string
+  state: string
+  zip_code: string
+  bedrooms: number
+  bathrooms: number
+  area_sqm: number
+  amenities: string[]
+  furnishing: string
+  cover_image: string
+  status: string
+  owner_id: string
+  created_at: string
 }
 
-// Related properties
-const RELATED_PROPERTIES = [
-  {
-    id: '2',
-    title: 'USC 学生公寓单间出租',
-    price: 1200,
-    city: 'Los Angeles',
-    state: 'CA',
-    bedrooms: 1,
-    bathrooms: 1,
-    area: 45,
-    university: 'USC',
-    coverImage: 'https://images.unsplash.com/photo-1502672260266-1c1ef2d93688?w=400',
-    tags: ['可养宠物'],
-  },
-  {
-    id: '3',
-    title: 'Stanford 校园旁温馨小屋',
-    price: 2500,
-    city: 'Stanford',
-    state: 'CA',
-    bedrooms: 3,
-    bathrooms: 2,
-    area: 120,
-    university: 'Stanford',
-    coverImage: 'https://images.unsplash.com/photo-1560448204-e02f11c3d0e2?w=400',
-    tags: ['限时优惠'],
-  },
-  {
-    id: '6',
-    title: 'Berkeley 校外学生公寓',
-    price: 1500,
-    city: 'Berkeley',
-    state: 'CA',
-    bedrooms: 2,
-    bathrooms: 1,
-    area: 65,
-    university: 'UCB',
-    coverImage: 'https://images.unsplash.com/photo-1484154218962-a197022b5858?w=400',
-    tags: ['性价比高'],
-  },
-]
+interface Profile {
+  id: string
+  full_name: string
+  avatar_url: string
+  university: string
+}
 
-export default function PropertyDetailPage({ params }: { params: { id: string } }) {
-  const [selectedImage, setSelectedImage] = useState(0)
+export default function PropertyDetailPage() {
+  const params = useParams()
+  const { user } = useAuth()
+  const [property, setProperty] = useState<Property | null>(null)
+  const [owner, setOwner] = useState<Profile | null>(null)
+  const [relatedProperties, setRelatedProperties] = useState<Property[]>([])
+  const [loading, setLoading] = useState(true)
   const [isFavorited, setIsFavorited] = useState(false)
   const [showContactForm, setShowContactForm] = useState(false)
+  const [selectedImage, setSelectedImage] = useState(0)
+  const [images, setImages] = useState<string[]>([])
 
-  const property = MOCK_PROPERTY
+  const id = params?.id as string
 
-  const furnishingLabel = {
+  useEffect(() => {
+    if (id) {
+      fetchProperty()
+      if (user) {
+        checkFavorite()
+      }
+    }
+  }, [id, user])
+
+  const fetchProperty = async () => {
+    const { data: propertyData, error } = await supabase
+      .from('properties')
+      .select('*')
+      .eq('id', id)
+      .single()
+
+    if (error) {
+      console.error('Error fetching property:', error)
+    }
+
+    if (propertyData) {
+      setProperty(propertyData)
+
+      // Fetch owner profile (only if owner_id exists)
+      if (propertyData.owner_id) {
+        const { data: profileData } = await supabase
+          .from('profiles')
+          .select('*')
+          .eq('id', propertyData.owner_id)
+          .single()
+
+        if (profileData) {
+          setOwner(profileData)
+        }
+      }
+
+      // Set images
+      if (propertyData.cover_image) {
+        setImages([propertyData.cover_image])
+      } else {
+        setImages([
+          'https://images.unsplash.com/photo-1545324418-cc1a3fa10c00?w=800',
+          'https://images.unsplash.com/photo-1502672260266-1c1ef2d93688?w=800',
+          'https://images.unsplash.com/photo-1560448204-e02f11c3d0e2?w=800',
+          'https://images.unsplash.com/photo-1522708323590-d24dbb6b0267?w=800',
+        ])
+      }
+
+      // Fetch related properties
+      const { data: relatedData } = await supabase
+        .from('properties')
+        .select('*')
+        .eq('status', 'active')
+        .neq('id', id)
+        .limit(3)
+
+      if (relatedData) {
+        setRelatedProperties(relatedData)
+      }
+    }
+    setLoading(false)
+  }
+
+  const checkFavorite = async () => {
+    if (!user || !id) return
+    const { data } = await supabase
+      .from('favorites')
+      .select('*')
+      .eq('user_id', user.id)
+      .eq('property_id', id)
+      .single()
+
+    if (data) {
+      setIsFavorited(true)
+    }
+  }
+
+  const handleToggleFavorite = async () => {
+    if (!user) {
+      alert('请先登录')
+      return
+    }
+
+    if (isFavorited) {
+      await supabase
+        .from('favorites')
+        .delete()
+        .eq('user_id', user.id)
+        .eq('property_id', id)
+      setIsFavorited(false)
+    } else {
+      await supabase
+        .from('favorites')
+        .insert({ user_id: user.id, property_id: id })
+      setIsFavorited(true)
+    }
+  }
+
+  const furnishingLabel: Record<string, string> = {
     fully_furnished: '全套家具',
     partially_furnished: '部分家具',
     unfurnished: '无家具',
+  }
+
+  if (loading) {
+    return (
+      <div className="min-h-screen bg-secondary-off-white flex items-center justify-center">
+        <div className="w-8 h-8 border-4 border-primary-blue border-t-transparent rounded-full animate-spin" />
+      </div>
+    )
+  }
+
+  if (!property) {
+    return (
+      <div className="min-h-screen bg-secondary-off-white flex items-center justify-center">
+        <div className="text-center">
+          <h2 className="text-2xl font-bold text-secondary-dark-gray mb-4">房源不存在</h2>
+          <Link href="/properties">
+            <Button>返回房源列表</Button>
+          </Link>
+        </div>
+      </div>
+    )
   }
 
   return (
@@ -116,7 +187,7 @@ export default function PropertyDetailPage({ params }: { params: { id: string } 
             {/* Main Image */}
             <div className="relative h-96 lg:h-[500px] rounded-xl overflow-hidden">
               <Image
-                src={property.images[selectedImage]}
+                src={images[selectedImage] || 'https://images.unsplash.com/photo-1545324418-cc1a3fa10c00?w=800'}
                 alt={property.title}
                 fill
                 className="object-cover"
@@ -126,7 +197,7 @@ export default function PropertyDetailPage({ params }: { params: { id: string } 
 
             {/* Thumbnail Grid */}
             <div className="grid grid-cols-2 gap-4">
-              {property.images.slice(1, 5).map((image, index) => (
+              {images.slice(1, 5).map((image, index) => (
                 <div
                   key={index}
                   className={`relative h-44 rounded-xl overflow-hidden cursor-pointer transition-all ${
@@ -164,11 +235,11 @@ export default function PropertyDetailPage({ params }: { params: { id: string } 
                       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z" />
                       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 11a3 3 0 11-6 0 3 3 0 016 0z" />
                     </svg>
-                    {property.address}
+                    {property.address}, {property.city}, {property.state} {property.zip_code}
                   </p>
                 </div>
                 <button
-                  onClick={() => setIsFavorited(!isFavorited)}
+                  onClick={handleToggleFavorite}
                   className={`p-2 rounded-full transition-colors ${
                     isFavorited ? 'bg-accent-danger text-white' : 'bg-secondary-light-gray text-secondary-dark-gray hover:bg-secondary-medium-gray hover:text-white'
                   }`}
@@ -185,7 +256,7 @@ export default function PropertyDetailPage({ params }: { params: { id: string } 
                   <span className="text-base font-normal text-secondary-medium-gray">/月</span>
                 </span>
                 <Badge variant="primary">
-                  {property.propertyType === 'entire' ? '整套出租' : property.propertyType === 'room' ? '单间出租' : '床位出租'}
+                  {property.property_type === 'entire' ? '整套出租' : property.property_type === 'room' ? '单间出租' : '床位出租'}
                 </Badge>
               </div>
             </Card>
@@ -205,12 +276,12 @@ export default function PropertyDetailPage({ params }: { params: { id: string } 
                   <div className="text-sm text-secondary-medium-gray">卫生间</div>
                 </div>
                 <div className="text-center p-4 bg-secondary-off-white rounded-lg">
-                  <div className="text-2xl font-bold text-primary-blue">{property.area}</div>
+                  <div className="text-2xl font-bold text-primary-blue">{property.area_sqm}</div>
                   <div className="text-sm text-secondary-medium-gray">面积 (㎡)</div>
                 </div>
                 <div className="text-center p-4 bg-secondary-off-white rounded-lg">
-                  <div className="text-2xl font-bold text-primary-blue">{property.area * 10.764}</div>
-                  <div className="text-sm text-secondary-medium-gray">面积 (sqft)</div>
+                  <div className="text-2xl font-bold text-primary-blue">{property.university}</div>
+                  <div className="text-sm text-secondary-medium-gray">大学</div>
                 </div>
               </div>
 
@@ -219,7 +290,7 @@ export default function PropertyDetailPage({ params }: { params: { id: string } 
                   装修: {property.furnishing && furnishingLabel[property.furnishing]}
                 </p>
                 <p className="text-sm text-secondary-medium-gray mt-1">
-                  可入住时间: {property.availableFrom && formatDate(property.availableFrom)}
+                  发布时间: {formatDate(property.created_at)}
                 </p>
               </div>
             </Card>
@@ -240,7 +311,7 @@ export default function PropertyDetailPage({ params }: { params: { id: string } 
                 配套设施
               </h2>
               <div className="flex flex-wrap gap-3">
-                {property.amenities.map((amenity) => (
+                {property.amenities && property.amenities.map((amenity: string) => (
                   <Badge key={amenity} variant="default" className="px-4 py-2">
                     {amenity}
                   </Badge>
@@ -257,29 +328,20 @@ export default function PropertyDetailPage({ params }: { params: { id: string } 
                 房东信息
               </h2>
               <div className="flex items-center gap-4 mb-4">
-                <div className="relative w-16 h-16 rounded-full overflow-hidden">
-                  <Image
-                    src={property.owner.avatar}
-                    alt={property.owner.name}
-                    fill
-                    className="object-cover"
-                  />
+                <div className="w-16 h-16 rounded-full bg-primary-blue flex items-center justify-center">
+                  <span className="text-white text-2xl font-bold">
+                    {owner?.full_name?.charAt(0) || '房'}
+                  </span>
                 </div>
                 <div>
-                  <div className="flex items-center gap-2">
-                    <h3 className="font-semibold text-secondary-dark-gray">
-                      {property.owner.name}
-                    </h3>
-                    {property.owner.isVerified && (
-                      <Badge variant="success" className="text-xs">已认证</Badge>
-                    )}
-                  </div>
-                  <p className="text-sm text-secondary-medium-gray">
-                    回复率: {property.owner.responseRate}
-                  </p>
-                  <p className="text-sm text-secondary-medium-gray">
-                    回复时间: {property.owner.responseTime}
-                  </p>
+                  <h3 className="font-semibold text-secondary-dark-gray">
+                    {owner?.full_name || '房东'}
+                  </h3>
+                  {owner?.university && (
+                    <p className="text-sm text-secondary-medium-gray">
+                      {owner.university}
+                    </p>
+                  )}
                 </div>
               </div>
 
@@ -308,30 +370,42 @@ export default function PropertyDetailPage({ params }: { params: { id: string } 
               )}
             </Card>
 
-            {/* Stats */}
+            {/* Back Button */}
             <Card className="p-6">
-              <div className="flex justify-between text-sm text-secondary-medium-gray">
-                <span>浏览次数: {property.views}</span>
-                <span>收藏次数: {property.favoritesCount}</span>
-              </div>
-              <p className="text-xs text-secondary-medium-gray mt-2">
-                发布于 {property.createdAt && formatDate(property.createdAt)}
-              </p>
+              <Link href="/properties">
+                <Button variant="outline" className="w-full">
+                  返回房源列表
+                </Button>
+              </Link>
             </Card>
           </div>
         </div>
 
         {/* Related Properties */}
-        <div className="mt-12">
-          <h2 className="text-2xl font-bold text-secondary-dark-gray mb-6">
-            相关推荐
-          </h2>
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-            {RELATED_PROPERTIES.map((property) => (
-              <PropertyCard key={property.id} {...property} />
-            ))}
+        {relatedProperties.length > 0 && (
+          <div className="mt-12">
+            <h2 className="text-2xl font-bold text-secondary-dark-gray mb-6">
+              相关推荐
+            </h2>
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+              {relatedProperties.map((p) => (
+                <PropertyCard
+                  key={p.id}
+                  id={p.id}
+                  title={p.title}
+                  price={p.price}
+                  city={p.city}
+                  state={p.state}
+                  bedrooms={p.bedrooms}
+                  bathrooms={p.bathrooms}
+                  area={p.area_sqm}
+                  university={p.university}
+                  coverImage={p.cover_image || 'https://images.unsplash.com/photo-1545324418-cc1a3fa10c00?w=400'}
+                />
+              ))}
+            </div>
           </div>
-        </div>
+        )}
       </div>
     </div>
   )

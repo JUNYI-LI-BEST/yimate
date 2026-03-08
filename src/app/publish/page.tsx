@@ -1,12 +1,15 @@
 'use client'
 
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
 import { Button, Input, Select, Textarea, Card } from '@/components/ui'
 import { MOCK_UNIVERSITIES, PROPERTY_TYPES, AMENITIES, FURNISHING_OPTIONS } from '@/lib/constants'
+import { supabase } from '@/lib/supabase'
+import { useAuth } from '@/contexts/AuthContext'
 
 export default function PublishPage() {
   const router = useRouter()
+  const { user, loading: authLoading } = useAuth()
   const [loading, setLoading] = useState(false)
   const [formData, setFormData] = useState({
     title: '',
@@ -25,6 +28,12 @@ export default function PublishPage() {
   })
   const [selectedAmenities, setSelectedAmenities] = useState<string[]>([])
 
+  useEffect(() => {
+    if (!authLoading && !user) {
+      router.push('/login')
+    }
+  }, [authLoading, user, router])
+
   const bedroomOptions = [
     { value: '', label: '选择卧室数' },
     ...Array.from({ length: 10 }, (_, i) => ({ value: String(i + 1), label: `${i + 1} 室` })),
@@ -40,6 +49,16 @@ export default function PublishPage() {
     { value: '3.5', label: '3.5 卫' },
     { value: '4', label: '4 卫' },
   ]
+
+  if (authLoading) {
+    return (
+      <div className="min-h-screen bg-secondary-off-white flex items-center justify-center">
+        <div className="w-8 h-8 border-4 border-primary-blue border-t-transparent rounded-full animate-spin" />
+      </div>
+    )
+  }
+
+  if (!user) return null
 
   const universityOptions = [
     { value: '', label: '选择大学' },
@@ -60,14 +79,42 @@ export default function PublishPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
+    if (!user) {
+      router.push('/login')
+      return
+    }
+
     setLoading(true)
 
-    // Simulate submission
-    setTimeout(() => {
-      setLoading(false)
+    const universityName = MOCK_UNIVERSITIES.find(u => u.id === formData.university)?.nameCn
+
+    const { error } = await supabase.from('properties').insert({
+      owner_id: user.id,
+      title: formData.title,
+      property_type: formData.propertyType,
+      price: parseFloat(formData.price),
+      university: universityName || formData.university,
+      address: formData.address,
+      city: formData.city,
+      state: formData.state,
+      zip_code: formData.zipCode,
+      bedrooms: parseInt(formData.bedrooms),
+      bathrooms: parseFloat(formData.bathrooms),
+      area_sqm: formData.area ? parseFloat(formData.area) : null,
+      furnishing: formData.furnishing,
+      description: formData.description,
+      amenities: selectedAmenities,
+      status: 'active',
+    })
+
+    setLoading(false)
+
+    if (error) {
+      alert('发布失败: ' + error.message)
+    } else {
       alert('房源发布成功！')
-      router.push('/properties')
-    }, 1500)
+      router.push('/dashboard?tab=properties')
+    }
   }
 
   return (

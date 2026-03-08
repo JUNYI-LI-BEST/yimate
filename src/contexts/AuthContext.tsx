@@ -6,7 +6,6 @@ import { supabase } from '@/lib/supabase'
 
 interface Profile {
   id: string
-  user_id: string
   email: string
   full_name: string | null
   avatar_url: string | null
@@ -61,7 +60,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const { data, error } = await supabase
       .from('profiles')
       .select('*')
-      .eq('user_id', userId)
+      .eq('id', userId)
       .single()
 
     if (!error && data) {
@@ -79,7 +78,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }
 
   const signUp = async (email: string, password: string, fullName: string) => {
-    const { error } = await supabase.auth.signUp({
+    const { data, error } = await supabase.auth.signUp({
       email,
       password,
       options: {
@@ -88,6 +87,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         },
       },
     })
+
+    if (!error && data.user) {
+      // Create profile after signup
+      await supabase.from('profiles').insert({
+        id: data.user.id,
+        email: email,
+        full_name: fullName,
+      })
+    }
+
     return { error }
   }
 
@@ -103,7 +112,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const { error } = await supabase
       .from('profiles')
       .update(data)
-      .eq('user_id', user.id)
+      .eq('id', user.id)
 
     if (!error) {
       setProfile((prev) => (prev ? { ...prev, ...data } : null))
